@@ -834,7 +834,7 @@ def cmd_pin(ev: TMessage, arg):
 	if reply_msid is None:
 		return send_answer(ev, rp.Reply(rp.types.ERR_NOT_IN_CACHE), True)
 	r = core.pin_message(c_user, reply_msid)
-	if r.type == rp.types.SUCCESS:
+	if r and r.type == rp.types.SUCCESS:
 		# pin the message
 		_do_pin(reply_msid)
 	else: # Telegram already gives feedback for pins
