@@ -793,8 +793,12 @@ def _do_pin(msid):
 		if not user.isJoined():
 			continue
 		tg_id = ch.getMapping(user.id, msid)
-		if tg_id is not None:
-			pin_single(user.id, tg_id)
+		if tg_id is None:
+			continue
+		user_id = user.id
+		def f(user_id=user_id, tg_id=tg_id):
+			pin_single(user_id, tg_id)
+		put_into_queue(user, None, f)
 
 def plusone(ev: TMessage):
 	c_user = UserContainer(ev.from_user)
