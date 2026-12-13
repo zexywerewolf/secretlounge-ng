@@ -72,6 +72,7 @@ def init(config: dict, _db, _ch):
 	allow_documents = config["allow_documents"]
 
 	allow_downvotes = config.get("allow_downvotes", False)
+	allow_spoilered_media = config.get("allow_spoilered_media", True)
 
 	linked_network = config.get("linked_network")
 	if linked_network is not None and not isinstance(linked_network, dict):
@@ -416,7 +417,7 @@ def resend_message(chat_id, ev: TMessage, reply_to=None, force_caption: Optional
 	if reply_to is not None:
 		kwargs["reply_parameters"] = reply_parameters(reply_to)
 	# relay media as spoiler if the sender marked it as such
-	if ev.content_type in SPOILERABLE_TYPES and ev.has_media_spoiler:
+	if allow_spoilered_media and ev.content_type in SPOILERABLE_TYPES and ev.has_media_spoiler:
 		kwargs["has_spoiler"] = True
 	if ev.content_type in CAPTIONABLE_TYPES:
 		if force_caption is not None:

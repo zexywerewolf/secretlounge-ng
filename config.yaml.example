@@ -24,6 +24,10 @@ allow_contacts: false
 # relay arbitrary documents/files (GIFs always work)
 allow_documents: true
 
+# relay spoilered compatible media (photos, videos, gifs)
+# setting this to false will still relay the media as regular media
+allow_spoilered_media: true
+
 # allow mods to remove message without issuing a cooldown
 allow_remove_command: false
 
