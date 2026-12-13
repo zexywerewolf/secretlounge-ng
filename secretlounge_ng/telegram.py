@@ -16,6 +16,7 @@ from .core import load_printers, load_karma
 MEDIA_FILTER_TYPES = ("photo", "animation", "document", "video", "video_note", "sticker")
 CAPTIONABLE_TYPES = ("photo", "audio", "animation", "document", "video", "voice")
 COPYABLE_TYPES = ("story", "location", "venue", "contact", "video_note")
+SPOILERABLE_TYPES = ("photo", "video", "animation")
 HIDE_FORWARD_FROM = set(s.lower() for s in [
 	"anonymize_bot", "anonfacebot", "anonymousforwarderbot", "anonomiserbot",
 	"anonymous_forwarder_nashenasbot", "anonymous_forward_bot", "mirroring_bot",
@@ -49,7 +50,7 @@ karma_cmds = None
 linked_network: Optional[dict] = None
 
 def init(config: dict, _db, _ch):
-	global bot, db, ch, message_queue, linked_network, enable_tripcode_toggle, printer_cmds, karma_cmds, allow_downvotes, enable_stickers_min_karma, stickers_min_karma, enable_sensitive_media_min_karma, sensitive_media_min_karma, self_karma
+	global bot, db, ch, message_queue, linked_network, allow_spoilered_media, enable_tripcode_toggle, printer_cmds, karma_cmds, allow_downvotes, enable_stickers_min_karma, stickers_min_karma, enable_sensitive_media_min_karma, sensitive_media_min_karma, self_karma
 
 	if not config.get("bot_token") or ":" not in config["bot_token"]:
 		logging.error("No Telegram bot token specified")
@@ -66,6 +67,7 @@ def init(config: dict, _db, _ch):
 	allow_documents = config["allow_documents"]
 
 	allow_downvotes = config.get("allow_downvotes", False)
+	allow_spoilered_media = config.get("allow_spoilered_media", True)
 
 	linked_network = config.get("linked_network")
 	if linked_network is not None and not isinstance(linked_network, dict):
@@ -406,6 +408,9 @@ def resend_message(chat_id, ev: TMessage, reply_to=None, force_caption: Optional
 	kwargs = {}
 	if reply_to is not None:
 		kwargs["reply_parameters"] = reply_parameters(reply_to)
+	# relay media as spoiler if the sender marked it as such
+	if allow_spoilered_media and ev.content_type in SPOILERABLE_TYPES and ev.has_media_spoiler:
+		kwargs["has_spoiler"] = True
 	if ev.content_type in CAPTIONABLE_TYPES:
 		if force_caption is not None:
 			kwargs["caption"] = force_caption.content
