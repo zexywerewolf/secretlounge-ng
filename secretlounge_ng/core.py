@@ -479,6 +479,7 @@ def pin_message(user: User, msid):
 
 	cm.pinned = True
 	Sender.pin([msid])
+	logging.info("%s pinned a message", user)
 	return rp.Reply(rp.types.SUCCESS)
 
 @requireUser
