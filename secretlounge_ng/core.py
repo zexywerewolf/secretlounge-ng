@@ -167,6 +167,9 @@ class Receiver():
 	def delete(msids: 'list[int]'):
 		raise NotImplementedError()
 	@staticmethod
+	def pin(msids: 'list[int]'):
+		raise NotImplementedError()
+	@staticmethod
 	def stop_invoked(who, delete_out: bool):
 		raise NotImplementedError()
 
@@ -182,6 +185,11 @@ class Sender(Receiver): # flawless class hierarchy I know...
 		logging.debug("delete(msids=%r)", msids)
 		for r in Sender.receivers:
 			r.delete(msids)
+	@staticmethod
+	def pin(msids):
+		logging.debug("pin(msids=%r)", msids)
+		for r in Sender.receivers:
+			r.pin(msids)
 	@staticmethod
 	def stop_invoked(who, delete_out=False):
 		logging.debug("stop_invoked(who=%s)", who)
@@ -462,7 +470,8 @@ def pin_message(user: User, msid):
 	if cm.pinned:
 		return rp.Reply(rp.types.ERR_ALREADY_PINNED)
 
-	cm.setPinned()
+	cm.pinned = True
+	Sender.pin([msid])
 	return rp.Reply(rp.types.SUCCESS)
 
 @requireUser
