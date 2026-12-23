@@ -866,7 +866,7 @@ def plus_any(ev: TMessage, karma_cmd):
 
 def relay(ev: TMessage):
 	# buffer media album items, they get relayed together once the deadline passes
-	if enable_media_albums and ev.media_group_id and ev.content_type in ("photo", "video") and not is_forward(ev):
+	if enable_media_albums and ev.media_group_id and ev.content_type in ("photo", "video", "document", "audio") and not is_forward(ev):
 		with pending_albums_lock:
 			entry = pending_albums.setdefault((ev.chat.id, ev.media_group_id), {"items": []})
 			entry["items"].append(ev)
@@ -1043,6 +1043,10 @@ def relay_album(items):
 		if ev.content_type == "photo":
 			photo = sorted(ev.photo, key=lambda e: e.width*e.height, reverse=True)[0]
 			m = telebot.types.InputMediaPhoto(photo.file_id)
+		elif ev.content_type == "document":
+			m = telebot.types.InputMediaDocument(ev.document.file_id)
+		elif ev.content_type == "audio":
+			m = telebot.types.InputMediaAudio(ev.audio.file_id)
 		else:
 			m = telebot.types.InputMediaVideo(ev.video.file_id)
 		# apply text formatting to captions, sign goes on the item carrying the command
