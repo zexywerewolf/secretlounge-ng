@@ -502,9 +502,11 @@ def send_to_single(ev, msid, user, *, reply_msid=None, force_caption=None):
 	put_into_queue(user, msid, f)
 
 # queue sending of a media album `media` (list of InputMedia) to User `user`
+# for forwarded albums pass `forward=(from_chat, message_ids)` instead of `media`,
+# which forwards the original messages, keeping the "Forwarded from" attribution
 # `msids` are the cache message ids, one per album item
-# mirrors send_to_single but sends a native album via send_media_group
-def send_album_to_single(user, msids, media):
+# mirrors send_to_single but sends a native album via send_media_group/forward_messages
+def send_album_to_single(user, msids, media=None, forward=None):
 	user_id = user.id
 	def f():
 		while True:
@@ -512,7 +514,10 @@ def send_album_to_single(user, msids, media):
 			if u is None or not u.isJoined():
 				return # user left while the album was queued or sending (/stop race)
 			try:
-				messages = bot.send_media_group(user_id, media)
+				if forward is not None:
+					messages = bot.forward_messages(user_id, forward[0], forward[1])
+				else:
+					messages = bot.send_media_group(user_id, media)
 			except telebot.apihelper.ApiException as e:
 				retry = check_telegram_exc(e, user_id)
 				if retry:
@@ -866,7 +871,7 @@ def plus_any(ev: TMessage, karma_cmd):
 
 def relay(ev: TMessage):
 	# buffer media album items, they get relayed together once the deadline passes
-	if enable_media_albums and ev.media_group_id and ev.content_type in ("photo", "video", "document", "audio") and not is_forward(ev):
+	if enable_media_albums and ev.media_group_id and ev.content_type in ("photo", "video", "document", "audio"):
 		with pending_albums_lock:
 			entry = pending_albums.setdefault((ev.chat.id, ev.media_group_id), {"items": []})
 			entry["items"].append(ev)
@@ -990,21 +995,27 @@ def relay_album(items):
 	if len(items) == 1: # defensive, Telegram sends 2+
 		return relay_inner(items[0])
 
+	# forwarded albums keep attribution and are forwarded as-is, without caption
+	# processing; Telegram forwards albums atomically, so mixed albums are
+	# pathological: branch on items[0]
+	forwarded = is_forward(items[0]) and not should_hide_forward(items[0])
+
 	# check for signing/tripcode commands in captions, mirroring relay()
 	signed, tripcode = False, False
 	sign_idx, sign_arg = -1, None
-	for idx, ev in enumerate(items):
-		if not (ev.caption or "").startswith("/"):
-			continue
-		c, arg = split_command(ev.caption)
-		if c in ("s", "sign"):
-			signed = True
-		elif c in ("t", "tsign"):
-			tripcode = True
-		else:
-			continue
-		sign_idx, sign_arg = idx, arg
-		break
+	if not forwarded:
+		for idx, ev in enumerate(items):
+			if not (ev.caption or "").startswith("/"):
+				continue
+			c, arg = split_command(ev.caption)
+			if c in ("s", "sign"):
+				signed = True
+			elif c in ("t", "tsign"):
+				tripcode = True
+			else:
+				continue
+			sign_idx, sign_arg = idx, arg
+			break
 
 	karma_dict = {k: v for d in (self_karma or []) for k, v in d.items()}
 	total_score = sum(calc_spam_score(ev) for ev in items)
@@ -1037,44 +1048,48 @@ def relay_album(items):
 		if tchat.has_private_forwards:
 			return send_answer(items[0], rp.Reply(rp.types.ERR_SIGN_PRIVACY))
 
-	# build the media list
-	media = []
-	for j, ev in enumerate(items):
-		if ev.content_type == "photo":
-			photo = sorted(ev.photo, key=lambda e: e.width*e.height, reverse=True)[0]
-			m = telebot.types.InputMediaPhoto(photo.file_id)
-		elif ev.content_type == "document":
-			m = telebot.types.InputMediaDocument(ev.document.file_id)
-		elif ev.content_type == "audio":
-			m = telebot.types.InputMediaAudio(ev.audio.file_id)
-		else:
-			m = telebot.types.InputMediaVideo(ev.video.file_id)
-		# apply text formatting to captions, sign goes on the item carrying the command
-		base = sign_arg if j == sign_idx else ev.caption
-		if base is None and j == sign_idx and (signed or tripcode):
-			base = "" # create a caption for the signed/tripcoded album
-		if base is not None:
-			fmt = FormattedMessageBuilder(base)
-			formatter_replace_links(ev, fmt)
-			formatter_network_links(fmt)
-			if j == sign_idx:
-				if signed:
-					formatter_signed_message(user, fmt)
-				elif tripcode:
-					formatter_tripcoded_message(user, fmt)
-			fmt = fmt.build()
-			if fmt is not None:
-				m.caption = fmt.content
-				if fmt.html:
-					m.parse_mode = "HTML"
+	# build the media list (forwarded albums are forwarded as-is, not re-sent)
+	media = None
+	if not forwarded:
+		media = []
+		for j, ev in enumerate(items):
+			if ev.content_type == "photo":
+				photo = sorted(ev.photo, key=lambda e: e.width*e.height, reverse=True)[0]
+				m = telebot.types.InputMediaPhoto(photo.file_id)
+			elif ev.content_type == "document":
+				m = telebot.types.InputMediaDocument(ev.document.file_id)
+			elif ev.content_type == "audio":
+				m = telebot.types.InputMediaAudio(ev.audio.file_id)
 			else:
-				m.caption = base # plain caption, no formatting was needed
-		if ev.show_caption_above_media:
-			m.show_caption_above_media = True
-		media.append(m)
+				m = telebot.types.InputMediaVideo(ev.video.file_id)
+			# apply text formatting to captions, sign goes on the item carrying the command
+			base = sign_arg if j == sign_idx else ev.caption
+			if base is None and j == sign_idx and (signed or tripcode):
+				base = "" # create a caption for the signed/tripcoded album
+			if base is not None:
+				fmt = FormattedMessageBuilder(base)
+				formatter_replace_links(ev, fmt)
+				formatter_network_links(fmt)
+				if j == sign_idx:
+					if signed:
+						formatter_signed_message(user, fmt)
+					elif tripcode:
+						formatter_tripcoded_message(user, fmt)
+				fmt = fmt.build()
+				if fmt is not None:
+					m.caption = fmt.content
+					if fmt.html:
+						m.parse_mode = "HTML"
+				else:
+					m.caption = base # plain caption, no formatting was needed
+			if ev.show_caption_above_media:
+				m.show_caption_above_media = True
+			media.append(m)
 
 	# relay album to all other users
 	logging.debug("relay_album(): msids=%r", msids)
+	from_chat = items[0].chat.id
+	message_ids = [ev.message_id for ev in items]
 	for user2 in db.iterateUsers():
 		if not user2.isJoined():
 			continue
@@ -1083,7 +1098,10 @@ def relay_album(items):
 				ch.saveMapping(user2.id, msid, ev2.message_id)
 			continue
 
-		send_album_to_single(user2, msids, media)
+		if forwarded:
+			send_album_to_single(user2, msids, forward=(from_chat, message_ids))
+		else:
+			send_album_to_single(user2, msids, media)
 
 def flush_pending_albums():
 	with pending_albums_lock:
