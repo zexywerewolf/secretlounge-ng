@@ -891,7 +891,7 @@ def relay_inner(ev: TMessage, *, caption_text=None, signed=False, tripcode=False
 		tripcode = True
 
 	# list to dictionary
-	karma_dict = {k: v for d in self_karma for k, v in d.items()}
+	karma_dict = {k: v for d in (self_karma or []) for k, v in d.items()}
 	# add karma if enabled.
 	if self_karma and ev.content_type in karma_dict:
 		c_user = UserContainer(ev.from_user)
