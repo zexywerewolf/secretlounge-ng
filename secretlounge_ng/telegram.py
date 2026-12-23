@@ -508,6 +508,9 @@ def send_album_to_single(user, msids, media):
 	user_id = user.id
 	def f():
 		while True:
+			u = db.getUser(id=user_id)
+			if u is None or not u.isJoined():
+				return # user left while the album was queued or sending (/stop race)
 			try:
 				messages = bot.send_media_group(user_id, media)
 			except telebot.apihelper.ApiException as e:
@@ -991,7 +994,7 @@ def relay_album(items):
 	signed, tripcode = False, False
 	sign_idx, sign_arg = -1, None
 	for idx, ev in enumerate(items):
-		if is_forward(ev) or not (ev.caption or "").startswith("/"):
+		if not (ev.caption or "").startswith("/"):
 			continue
 		c, arg = split_command(ev.caption)
 		if c in ("s", "sign"):
@@ -1003,83 +1006,80 @@ def relay_album(items):
 		sign_idx, sign_arg = idx, arg
 		break
 
-	# send_media_group supports 2-10 items per album, chunk defensively
 	karma_dict = {k: v for d in (self_karma or []) for k, v in d.items()}
-	self_karma_done = False
-	for i in range(0, len(items), 10):
-		chunk = items[i:i+10]
-		total_score = sum(calc_spam_score(ev) for ev in chunk)
-		msids = core.prepare_album_message(UserContainer(chunk[0].from_user), total_score, len(chunk),
-			is_media=True, signed=signed, tripcode=tripcode)
-		if msids is None or isinstance(msids, rp.Reply):
-			return send_answer(chunk[0], msids) # don't relay album, instead reply
+	total_score = sum(calc_spam_score(ev) for ev in items)
+	msids = core.prepare_album_message(UserContainer(items[0].from_user), total_score, len(items),
+		signed=signed, tripcode=tripcode)
+	if msids is None or isinstance(msids, rp.Reply):
+		return send_answer(items[0], msids) # don't relay album, instead reply
 
-		user = db.getUser(id=chunk[0].from_user.id)
+	user = db.getUser(id=items[0].from_user.id)
 
-		# check user karma for media types.
-		is_sensitive_media = chunk[0].content_type in ("photo", "video", "animation", "document")
-		if is_sensitive_media and enable_sensitive_media_min_karma and user.karma < sensitive_media_min_karma:
-			return send_answer(chunk[0], rp.Reply(rp.types.ERR_LOW_KARMA))
+	# check user karma for media types.
+	is_sensitive_media = items[0].content_type in ("photo", "video", "animation", "document")
+	if is_sensitive_media and enable_sensitive_media_min_karma and user.karma < sensitive_media_min_karma:
+		return send_answer(items[0], rp.Reply(rp.types.ERR_LOW_KARMA))
 
-		# check tripcode toggle.
-		if enable_tripcode_toggle and user.toggleTripcode:
-			tripcode = True
+	# check tripcode toggle.
+	if enable_tripcode_toggle and user.toggleTripcode:
+		tripcode = True
 
-		# add self-karma if enabled, but only once per album.
-		if not self_karma_done and self_karma and chunk[0].content_type in karma_dict:
-			self_karma_done = True
-			c_user = UserContainer(chunk[0].from_user)
-			k_amount = karma_dict[chunk[0].content_type]
-			if k_amount != 0:
-				send_answer(chunk[0], core.give_custom_self_karma(c_user, k_amount), True)
+	# add self-karma if enabled.
+	if self_karma and items[0].content_type in karma_dict:
+		c_user = UserContainer(items[0].from_user)
+		k_amount = karma_dict[items[0].content_type]
+		if k_amount != 0:
+			send_answer(items[0], core.give_custom_self_karma(c_user, k_amount), True)
 
-		# for signed msgs: check user's forward privacy status first
-		if signed:
-			tchat = bot.get_chat(user.id)
-			if tchat.has_private_forwards:
-				return send_answer(chunk[0], rp.Reply(rp.types.ERR_SIGN_PRIVACY))
+	# for signed msgs: check user's forward privacy status first
+	if signed:
+		tchat = bot.get_chat(user.id)
+		if tchat.has_private_forwards:
+			return send_answer(items[0], rp.Reply(rp.types.ERR_SIGN_PRIVACY))
 
-		# build the media list for this chunk
-		media = []
-		for j, ev in enumerate(chunk):
-			if ev.content_type == "photo":
-				photo = sorted(ev.photo, key=lambda e: e.width*e.height, reverse=True)[0]
-				m = telebot.types.InputMediaPhoto(photo.file_id)
+	# build the media list
+	media = []
+	for j, ev in enumerate(items):
+		if ev.content_type == "photo":
+			photo = sorted(ev.photo, key=lambda e: e.width*e.height, reverse=True)[0]
+			m = telebot.types.InputMediaPhoto(photo.file_id)
+		else:
+			m = telebot.types.InputMediaVideo(ev.video.file_id)
+		# apply text formatting to captions, sign goes on the item carrying the command
+		base = sign_arg if j == sign_idx else ev.caption
+		if base is None and j == sign_idx and (signed or tripcode):
+			base = "" # create a caption for the signed/tripcoded album
+		if base is not None:
+			fmt = FormattedMessageBuilder(base)
+			formatter_replace_links(ev, fmt)
+			formatter_network_links(fmt)
+			if j == sign_idx:
+				if signed:
+					formatter_signed_message(user, fmt)
+				elif tripcode:
+					formatter_tripcoded_message(user, fmt)
+			fmt = fmt.build()
+			if fmt is not None:
+				m.caption = fmt.content
+				if fmt.html:
+					m.parse_mode = "HTML"
 			else:
-				m = telebot.types.InputMediaVideo(ev.video.file_id)
-			# apply text formatting to captions, sign prefix goes on the first item
-			base = sign_arg if i + j == sign_idx else ev.caption
-			if base is None and j == 0 and (signed or tripcode):
-				base = "" # create a caption for the signed/tripcoded album
-			if base is not None:
-				fmt = FormattedMessageBuilder(base)
-				formatter_replace_links(ev, fmt)
-				formatter_network_links(fmt)
-				if j == 0:
-					if signed:
-						formatter_signed_message(user, fmt)
-					elif tripcode:
-						formatter_tripcoded_message(user, fmt)
-				fmt = fmt.build()
-				if fmt is not None:
-					m.caption = fmt.content
-					if fmt.html:
-						m.parse_mode = "HTML"
-			if ev.show_caption_above_media:
-				m.show_caption_above_media = True
-			media.append(m)
+				m.caption = base # plain caption, no formatting was needed
+		if ev.show_caption_above_media:
+			m.show_caption_above_media = True
+		media.append(m)
 
-		# relay album to all other users
-		logging.debug("relay_album(): msids=%r", msids)
-		for user2 in db.iterateUsers():
-			if not user2.isJoined():
-				continue
-			if user2 == user and not user.debugEnabled:
-				for msid, ev2 in zip(msids, chunk):
-					ch.saveMapping(user2.id, msid, ev2.message_id)
-				continue
+	# relay album to all other users
+	logging.debug("relay_album(): msids=%r", msids)
+	for user2 in db.iterateUsers():
+		if not user2.isJoined():
+			continue
+		if user2 == user and not user.debugEnabled:
+			for msid, ev2 in zip(msids, items):
+				ch.saveMapping(user2.id, msid, ev2.message_id)
+			continue
 
-			send_album_to_single(user2, msids, media)
+		send_album_to_single(user2, msids, media)
 
 def flush_pending_albums():
 	with pending_albums_lock:
