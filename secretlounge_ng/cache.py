@@ -7,18 +7,20 @@ from typing import Optional, Sequence, Set, Iterator, Dict
 from .globals import *
 
 class CachedMessage():
-	__slots__ = ('user_id', 'time', 'warned', 'upvoted', 'pinned')
+	__slots__ = ('user_id', 'time', 'warned', 'upvoted', 'pinned', 'album_id')
 	user_id: Optional[int]
 	time: datetime
 	warned: bool
 	upvoted: Set[int]
 	pinned: bool # has this message been pinned by a mod?
+	album_id: Optional[int] # msid of the first message of the album this one belongs to
 	def __init__(self, user_id=None):
 		self.user_id = user_id # who has sent this message
 		self.time = datetime.now() # when was this message created?
 		self.warned = False # was the user warned for this message?
 		self.upvoted = set() # user ids that have given this message karma
 		self.pinned = False # has this message been pinned
+		self.album_id = None # msid of the first message of this album (if part of one)
 	def isExpired(self):
 		return datetime.now() >= self.time + timedelta(hours=MESSAGE_EXPIRE_HOURS)
 	def hasUpvoted(self, user):
@@ -51,6 +53,20 @@ class Cache():
 		with self.lock:
 			for msid, cm in self.msgs.items():
 				functor(msid, cm)
+	# check whether this message or any album sibling was upvoted by `user`
+	def hasUpvotedInAlbum(self, msid: int, user) -> bool:
+		with self.lock:
+			cm = self.msgs.get(msid, None)
+			if cm is None:
+				return False
+			if user.id in cm.upvoted:
+				return True
+			if cm.album_id is None:
+				return False
+			for cm2 in self.msgs.values():
+				if cm2.album_id == cm.album_id and user.id in cm2.upvoted:
+					return True
+			return False
 
 	# get user-specific mapping by key
 	def getMapping(self, uid: int, msid: int) -> object:

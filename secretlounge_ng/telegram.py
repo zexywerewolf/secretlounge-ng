@@ -3,6 +3,7 @@ import logging
 import time
 import json
 import re
+import threading
 from typing import Optional
 from functools import partial
 
@@ -41,6 +42,10 @@ db = None
 ch = None
 message_queue = MutablePriorityQueue()
 reply_ratelimiter = ScoreKeeper(MAX_REPLIES_PER_MINUTE, 0)
+# dict((chat_id, media_group_id) -> {"items": [ev, ...], "deadline": float})
+# `media_group_id` is a string and unique per chat, never cast it to int
+pending_albums = {}
+pending_albums_lock = threading.Lock()
 registered_commands = {}
 printer_cmds = None
 karma_cmds = None
@@ -49,7 +54,7 @@ karma_cmds = None
 linked_network: Optional[dict] = None
 
 def init(config: dict, _db, _ch):
-	global bot, db, ch, message_queue, linked_network, enable_tripcode_toggle, printer_cmds, karma_cmds, allow_downvotes, enable_stickers_min_karma, stickers_min_karma, enable_sensitive_media_min_karma, sensitive_media_min_karma, self_karma
+	global bot, db, ch, message_queue, linked_network, enable_tripcode_toggle, enable_media_albums, printer_cmds, karma_cmds, allow_downvotes, enable_stickers_min_karma, stickers_min_karma, enable_sensitive_media_min_karma, sensitive_media_min_karma, self_karma
 
 	if not config.get("bot_token") or ":" not in config["bot_token"]:
 		logging.error("No Telegram bot token specified")
@@ -73,6 +78,7 @@ def init(config: dict, _db, _ch):
 		exit(1)
 	message_reaction_upvote = config.get("message_reaction_upvote", True)
 	enable_tripcode_toggle = config.get("enable_tripcode_toggle", False)
+	enable_media_albums = config.get("enable_media_albums", False)
 	enable_stickers_min_karma = config.get("enable_stickers_min_karma", False)
 	stickers_min_karma = config.get("stickers_min_karma", 0)
 	enable_sensitive_media_min_karma = config.get("enable_sensitive_media_min_karma", False)
@@ -150,6 +156,8 @@ def register_tasks(sched):
 		if n > 0:
 			logging.warning("Failed to deliver %d messages before they expired from cache.", n)
 	sched.register(task, hours=6) # (1/4) * cache duration
+	# relay buffered media albums once their deadline passes
+	sched.register(flush_pending_albums, seconds=1)
 
 # Wraps a telegram user in a consistent class
 class UserContainer(core.IUserContainer):
@@ -493,6 +501,26 @@ def send_to_single(ev, msid, user, *, reply_msid=None, force_caption=None):
 		ch.saveMapping(user_id, msid, ev2.message_id)
 	put_into_queue(user, msid, f)
 
+# queue sending of a media album `media` (list of InputMedia) to User `user`
+# `msids` are the cache message ids, one per album item
+# mirrors send_to_single but sends a native album via send_media_group
+def send_album_to_single(user, msids, media):
+	user_id = user.id
+	def f():
+		while True:
+			try:
+				messages = bot.send_media_group(user_id, media)
+			except telebot.apihelper.ApiException as e:
+				retry = check_telegram_exc(e, user_id)
+				if retry:
+					continue
+				return
+			break
+		for msid, msg in zip(msids, messages):
+			ch.saveMapping(user_id, msid, msg.message_id)
+	# the whole album is one queue item, keyed by the first msid
+	put_into_queue(user, msids[0], f)
+
 # delete message with `id` in Telegram chat `user_id`
 def delete_message_inner(user_id, id):
 	while True:
@@ -608,6 +636,11 @@ class MyReceiver(core.Receiver):
 	def stop_invoked(user, delete_out):
 		# delete pending messages to be delivered *to* the user
 		message_queue.delete(lambda item, user_id=user.id: item.user_id == user_id)
+		# drop buffered album items of the leaving user
+		with pending_albums_lock:
+			for key, entry in list(pending_albums.items()):
+				if entry["items"][0].from_user.id == user.id:
+					del pending_albums[key]
 		if not delete_out:
 			return
 		# delete all pending messages written *by* the user too
@@ -829,6 +862,13 @@ def plus_any(ev: TMessage, karma_cmd):
 	return send_answer(ev, core.give_custom_karma(c_user, reply_msid, karma_cmd), True)
 
 def relay(ev: TMessage):
+	# buffer media album items, they get relayed together once the deadline passes
+	if enable_media_albums and ev.media_group_id and ev.content_type in ("photo", "video") and not is_forward(ev):
+		with pending_albums_lock:
+			entry = pending_albums.setdefault((ev.chat.id, ev.media_group_id), {"items": []})
+			entry["items"].append(ev)
+			entry["deadline"] = time.monotonic() + ALBUM_BUFFER_SECONDS
+		return
 	# handle commands and karma giving
 	if ev.content_type == "text":
 		if ev.text.startswith("/"):
@@ -940,6 +980,119 @@ def relay_inner(ev: TMessage, *, caption_text=None, signed=False, tripcode=False
 
 		send_to_single(ev_tosend, msid, user2,
 			reply_msid=reply_msid, force_caption=force_caption)
+
+# relay media album `items` (all items of one media group from the same chat)
+# to other users as a single native album message
+def relay_album(items):
+	if len(items) == 1: # defensive, Telegram sends 2+
+		return relay_inner(items[0])
+
+	# check for signing/tripcode commands in captions, mirroring relay()
+	signed, tripcode = False, False
+	sign_idx, sign_arg = -1, None
+	for idx, ev in enumerate(items):
+		if is_forward(ev) or not (ev.caption or "").startswith("/"):
+			continue
+		c, arg = split_command(ev.caption)
+		if c in ("s", "sign"):
+			signed = True
+		elif c in ("t", "tsign"):
+			tripcode = True
+		else:
+			continue
+		sign_idx, sign_arg = idx, arg
+		break
+
+	# send_media_group supports 2-10 items per album, chunk defensively
+	karma_dict = {k: v for d in (self_karma or []) for k, v in d.items()}
+	self_karma_done = False
+	for i in range(0, len(items), 10):
+		chunk = items[i:i+10]
+		total_score = sum(calc_spam_score(ev) for ev in chunk)
+		msids = core.prepare_album_message(UserContainer(chunk[0].from_user), total_score, len(chunk),
+			is_media=True, signed=signed, tripcode=tripcode)
+		if msids is None or isinstance(msids, rp.Reply):
+			return send_answer(chunk[0], msids) # don't relay album, instead reply
+
+		user = db.getUser(id=chunk[0].from_user.id)
+
+		# check user karma for media types.
+		is_sensitive_media = chunk[0].content_type in ("photo", "video", "animation", "document")
+		if is_sensitive_media and enable_sensitive_media_min_karma and user.karma < sensitive_media_min_karma:
+			return send_answer(chunk[0], rp.Reply(rp.types.ERR_LOW_KARMA))
+
+		# check tripcode toggle.
+		if enable_tripcode_toggle and user.toggleTripcode:
+			tripcode = True
+
+		# add self-karma if enabled, but only once per album.
+		if not self_karma_done and self_karma and chunk[0].content_type in karma_dict:
+			self_karma_done = True
+			c_user = UserContainer(chunk[0].from_user)
+			k_amount = karma_dict[chunk[0].content_type]
+			if k_amount != 0:
+				send_answer(chunk[0], core.give_custom_self_karma(c_user, k_amount), True)
+
+		# for signed msgs: check user's forward privacy status first
+		if signed:
+			tchat = bot.get_chat(user.id)
+			if tchat.has_private_forwards:
+				return send_answer(chunk[0], rp.Reply(rp.types.ERR_SIGN_PRIVACY))
+
+		# build the media list for this chunk
+		media = []
+		for j, ev in enumerate(chunk):
+			if ev.content_type == "photo":
+				photo = sorted(ev.photo, key=lambda e: e.width*e.height, reverse=True)[0]
+				m = telebot.types.InputMediaPhoto(photo.file_id)
+			else:
+				m = telebot.types.InputMediaVideo(ev.video.file_id)
+			# apply text formatting to captions, sign prefix goes on the first item
+			base = sign_arg if i + j == sign_idx else ev.caption
+			if base is None and j == 0 and (signed or tripcode):
+				base = "" # create a caption for the signed/tripcoded album
+			if base is not None:
+				fmt = FormattedMessageBuilder(base)
+				formatter_replace_links(ev, fmt)
+				formatter_network_links(fmt)
+				if j == 0:
+					if signed:
+						formatter_signed_message(user, fmt)
+					elif tripcode:
+						formatter_tripcoded_message(user, fmt)
+				fmt = fmt.build()
+				if fmt is not None:
+					m.caption = fmt.content
+					if fmt.html:
+						m.parse_mode = "HTML"
+			if ev.show_caption_above_media:
+				m.show_caption_above_media = True
+			media.append(m)
+
+		# relay album to all other users
+		logging.debug("relay_album(): msids=%r", msids)
+		for user2 in db.iterateUsers():
+			if not user2.isJoined():
+				continue
+			if user2 == user and not user.debugEnabled:
+				for msid, ev2 in zip(msids, chunk):
+					ch.saveMapping(user2.id, msid, ev2.message_id)
+				continue
+
+			send_album_to_single(user2, msids, media)
+
+def flush_pending_albums():
+	with pending_albums_lock:
+		now = time.monotonic()
+		ready = [(k, entry) for k, entry in pending_albums.items() if entry["deadline"] <= now]
+		for k, _ in ready:
+			del pending_albums[k]
+	for _, entry in ready:
+		entry["items"].sort(key=lambda ev: ev.message_id)
+		try:
+			relay_album(entry["items"])
+		except Exception as e:
+			logging.error("Exception raised while relaying media album: %s", e)
 
 @takesArgument()
 def cmd_sign(ev: TMessage, arg):

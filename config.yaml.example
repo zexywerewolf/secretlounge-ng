@@ -76,6 +76,11 @@ sensitive_media_min_karma: 0
 # for everybody in the chat
 enable_pin_command: false
 
+# enable media albums
+# relays albums (multiple photos/videos sent together) as one native
+# album message instead of individual messages
+enable_media_albums: false
+
 # point of contact shown to blacklisted users (optional)
 #blacklist_contact: http://t.me/invite/something
 
