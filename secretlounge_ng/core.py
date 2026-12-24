@@ -536,8 +536,6 @@ def give_karma(user: User, msid):
 		return rp.Reply(rp.types.ERR_ALREADY_UPVOTED)
 	elif user.id == cm.user_id:
 		return rp.Reply(rp.types.ERR_UPVOTE_OWN_MESSAGE)
-	elif cm.album_id is not None and ch.hasUpvotedInAlbum(msid, user):
-		return rp.Reply(rp.types.ERR_ALREADY_UPVOTED) # already upvoted another item of this album
 	cm.addUpvote(user)
 	user2 = db.getUser(id=cm.user_id)
 	with db.modifyUser(id=cm.user_id) as user2:
@@ -556,8 +554,6 @@ def take_karma(user: User, msid):
 		return rp.Reply(rp.types.ERR_ALREADY_UPVOTED)
 	elif user.id == cm.user_id:
 		return rp.Reply(rp.types.ERR_UPVOTE_OWN_MESSAGE)
-	elif cm.album_id is not None and ch.hasUpvotedInAlbum(msid, user):
-		return rp.Reply(rp.types.ERR_ALREADY_UPVOTED) # already upvoted another item of this album
 	cm.addUpvote(user)
 	user2 = db.getUser(id=cm.user_id)
 	with db.modifyUser(id=cm.user_id) as user2:
@@ -576,8 +572,6 @@ def give_custom_karma(user: User, msid, karma_cmd):
 		return rp.Reply(rp.types.ERR_ALREADY_UPVOTED)
 	elif user.id == cm.user_id:
 		return rp.Reply(rp.types.ERR_UPVOTE_OWN_MESSAGE)
-	elif cm.album_id is not None and ch.hasUpvotedInAlbum(msid, user):
-		return rp.Reply(rp.types.ERR_ALREADY_UPVOTED) # already upvoted another item of this album
 	cm.addUpvote(user)
 	user2 = db.getUser(id=cm.user_id)
 	with db.modifyUser(id=cm.user_id) as user2:
@@ -632,8 +626,7 @@ def prepare_user_message(user: User, msg_score: int, *, is_media=False, signed=F
 	return ch.assignMessageId(CachedMessage(user.id))
 
 # literal clone of prepare_user_message but for media albums: all gates run once
-# for the whole album, `count` message ids are assigned (one per album item) and
-# share the same album_id (the msid of the first item)
+# for the whole album, `count` message ids are assigned (one per album item)
 @requireUser
 def prepare_album_message(user: User, msg_score: int, count: int, *, is_media=True, signed=False, tripcode=False):
 	# prerequisites
@@ -662,15 +655,9 @@ def prepare_album_message(user: User, msg_score: int, count: int, *, is_media=Tr
 	if signed and (enable_sign_min_karma and user.karma < sign_min_karma):
 		return rp.Reply(rp.types.ERR_LOW_KARMA)
 
-	album_id = None
 	msids = []
 	for _ in range(count):
-		cm = CachedMessage(user.id)
-		msid = ch.assignMessageId(cm)
-		if album_id is None:
-			album_id = msid
-		cm.album_id = album_id
-		msids.append(msid)
+		msids.append(ch.assignMessageId(CachedMessage(user.id)))
 	return msids
 
 # who is None -> to everyone except the user <except_who> (if applicable)

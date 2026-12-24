@@ -511,7 +511,7 @@ def send_album_to_single(user, msids, media=None, forward=None):
 	def f():
 		while True:
 			u = db.getUser(id=user_id)
-			if u is None or not u.isJoined():
+			if not u.isJoined():
 				return # user left while the album was queued or sending (/stop race)
 			try:
 				if forward is not None:
