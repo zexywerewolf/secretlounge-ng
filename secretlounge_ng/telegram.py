@@ -1049,9 +1049,10 @@ def relay_album(items):
 		if tchat.has_private_forwards:
 			return send_answer(items[0], rp.Reply(rp.types.ERR_SIGN_PRIVACY))
 
-	# build the media list (forwarded albums are forwarded as-is, not re-sent)
-	media = None
-	if not forwarded:
+	# build the media list for a recipient; `sfw` marks all media as spoiler
+	# for recipients who turned on SFW mode. spoilers marked by the sender are
+	# kept regardless. forwarded albums are forwarded as-is, not re-sent.
+	def build_album_media(sfw):
 		media = []
 		for j, ev in enumerate(items):
 			if ev.content_type == "photo":
@@ -1084,7 +1085,18 @@ def relay_album(items):
 					m.caption = base # plain caption, no formatting was needed
 			if ev.show_caption_above_media:
 				m.show_caption_above_media = True
+			# relay media as spoiler if the sender marked it as such,
+			# or spoiler all media for recipients who turned on SFW mode
+			if ev.content_type in SPOILERABLE_TYPES and (sfw or ev.has_media_spoiler):
+				m.has_spoiler = True
 			media.append(m)
+		return media
+
+	media = None
+	media_sfw = None
+	if not forwarded:
+		media = build_album_media(sfw=False)
+		media_sfw = build_album_media(sfw=True)
 
 	# relay album to all other users
 	logging.debug("relay_album(): msids=%r", msids)
@@ -1101,7 +1113,9 @@ def relay_album(items):
 		if forwarded:
 			send_album_to_single(user2, msids, forward=(from_chat, message_ids))
 		else:
-			send_album_to_single(user2, msids, media)
+			# resolve the recipient's SFW setting before queueing,
+			# since the send thread processes items later
+			send_album_to_single(user2, msids, media_sfw if user2.toggleSfw else media)
 
 def flush_pending_albums():
 	with pending_albums_lock:
