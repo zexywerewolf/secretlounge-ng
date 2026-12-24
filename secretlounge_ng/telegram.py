@@ -107,7 +107,7 @@ def init(config: dict, _db, _ch):
 		"start", "stop", "users", "info", "motd", "toggledebug", "togglekarma",
 		"version", "source", "modhelp", "adminhelp", "modsay", "adminsay", "mod",
 		"admin", "warn", "delete", "remove", "uncooldown", "blacklist", "s", "sign",
-		"tripcode", "t", "tsign", "cleanup", "privacy", "toggletripcode", "togglenfsw", "pin"
+		"tripcode", "t", "tsign", "cleanup", "privacy", "toggletripcode", "togglesfw", "pin"
 	]
 	for c in cmds: # maps /<c> to the function cmd_<c>
 		c = c.lower()
@@ -418,7 +418,7 @@ def resend_message(chat_id, ev: TMessage, reply_to=None, force_caption: Optional
 	# relay media as spoiler if the sender marked it as such
 	if ev.content_type in SPOILERABLE_TYPES and ev.has_media_spoiler:
 		kwargs["has_spoiler"] = True
-	# spoiler all media for recipients who turned off NSFW media
+	# spoiler all media for recipients who turned off SFW media
 	if spoiler_media and ev.content_type in SPOILERABLE_TYPES:
 		kwargs["has_spoiler"] = True
 	if ev.content_type in CAPTIONABLE_TYPES:
@@ -494,9 +494,9 @@ def send_to_single(ev, msid, user, *, reply_msid=None, force_caption=None):
 	if reply_msid is not None:
 		reply_to = ch.getMapping(user.id, reply_msid)
 
-	# resolve the recipient's NSFW setting before queueing,
+	# resolve the recipient's SFW setting before queueing,
 	# since the send thread processes items later
-	spoiler_media = not user.toggleNsfw
+	spoiler_media = user.toggleSfw
 
 	user_id = user.id
 	def f():
@@ -711,7 +711,7 @@ def cmd_privacy(ev: TMessage, arg):
 cmd_toggledebug = wrap_core(core.toggle_debug)
 cmd_togglekarma = wrap_core(core.toggle_karma)
 cmd_toggletripcode = wrap_core(core.toggle_tripcode)
-cmd_togglenfsw = wrap_core(core.toggle_nsfw)
+cmd_togglesfw = wrap_core(core.toggle_sfw)
 
 @takesArgument(optional=True)
 def cmd_tripcode(ev, arg):

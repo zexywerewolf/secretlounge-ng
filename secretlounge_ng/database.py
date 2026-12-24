@@ -21,7 +21,7 @@ class SystemConfig():
 USER_PROPS = (
 	"id", "username", "realname", "rank", "joined", "left", "lastActive",
 	"cooldownUntil", "blacklistReason", "warnings", "warnExpiry", "karma",
-	"hideKarma", "debugEnabled", "tripcode", "toggleTripcode", "toggleNsfw"
+	"hideKarma", "debugEnabled", "tripcode", "toggleTripcode", "toggleSfw"
 )
 
 ID_ALPHA = "0123456789abcdefghijklmnopqrstuv"
@@ -46,7 +46,7 @@ class User():
 	debugEnabled: bool
 	tripcode: Optional[str]
 	toggleTripcode: bool
-	toggleNsfw: bool
+	toggleSfw: bool
 
 	@staticmethod
 	def setSalt(salt):
@@ -69,7 +69,7 @@ class User():
 		self.karma = 0
 		self.hideKarma = False
 		self.toggleTripcode = False
-		self.toggleNsfw = True
+		self.toggleSfw = False
 		self.debugEnabled = False
 	def isJoined(self):
 		return self.left is None
@@ -216,7 +216,7 @@ class JSONDatabase(Database):
 	def _userFromDict(d):
 		if d is None: return None
 		props = ["id", "username", "realname", "rank", "blacklistReason",
-			"warnings", "karma", "hideKarma", "debugEnabled", "toggleTripcode", "toggleNsfw"]
+			"warnings", "karma", "hideKarma", "debugEnabled", "toggleTripcode", "toggleSfw"]
 		props_d = {"tripcode": None}
 		dateprops = ["joined", "left", "lastActive", "cooldownUntil", "warnExpiry"]
 		assert set(props).union(props_d.keys()).union(dateprops) == set(USER_PROPS)
@@ -341,15 +341,15 @@ CREATE TABLE IF NOT EXISTS `users` (
 	`debugEnabled` TINYINT NOT NULL,
 	`tripcode` TEXT,
 	`toggleTripcode` TINYINT NOT NULL,
-	`toggleNsfw` TINYINT NOT NULL DEFAULT 1,
+	`toggleSfw` TINYINT NOT NULL DEFAULT 0,
 	PRIMARY KEY (`id`)
 );
 			""".strip())
 			# migration
 			if not row_exists("users", "tripcode"):
 				self.db.execute("ALTER TABLE `users` ADD `tripcode` TEXT")
-			if not row_exists("users", "toggleNsfw"):
-				self.db.execute("ALTER TABLE `users` ADD `toggleNsfw` TINYINT NOT NULL DEFAULT 1")
+			if not row_exists("users", "toggleSfw"):
+				self.db.execute("ALTER TABLE `users` ADD `toggleSfw` TINYINT NOT NULL DEFAULT 0")
 		if not row_exists("users", "toggleTripcode"):
 				self.db.execute("ALTER TABLE `users` ADD `toggleTripcode` TINYINT NOT NULL DEFAULT 0")
 	def getUser(self, *, id=None):
