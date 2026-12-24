@@ -1063,13 +1063,14 @@ def relay_album(items):
 				m = telebot.types.InputMediaAudio(ev.audio.file_id)
 			else:
 				m = telebot.types.InputMediaVideo(ev.video.file_id)
-			# apply text formatting to captions, sign goes on the item carrying the command
+			# apply text formatting to captions; sign/tripcode goes on the item
+			# carrying the command, or on the first item for the tripcode toggle
 			base = sign_arg if j == sign_idx else ev.caption
 			if base is not None:
 				fmt = FormattedMessageBuilder(base)
 				formatter_replace_links(ev, fmt)
 				formatter_network_links(fmt)
-				if j == sign_idx:
+				if j == sign_idx or (tripcode and sign_idx < 0 and j == 0):
 					if signed:
 						formatter_signed_message(user, fmt)
 					elif tripcode:
