@@ -410,7 +410,7 @@ def resend_message(chat_id, ev: TMessage, reply_to=None, force_caption: Optional
 	# relay media as spoiler if the sender marked it as such
 	if ev.content_type in SPOILERABLE_TYPES and ev.has_media_spoiler:
 		kwargs["has_spoiler"] = True
-	# spoiler all media for recipients who turned off SFW media
+	# spoiler all media for recipients who turned on SFW mode
 	if spoiler_media and ev.content_type in SPOILERABLE_TYPES:
 		kwargs["has_spoiler"] = True
 	if ev.content_type in CAPTIONABLE_TYPES:
