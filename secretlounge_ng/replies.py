@@ -190,7 +190,8 @@ format_strs = {
 		"  /info - get info about the user that sent this message\n"+
 		"  /warn - warn the user that sent this message (cooldown)\n"+
 		"  /delete - delete a message and warn the user\n"
-		"  /remove - delete a message without a cooldown/warning",
+		"  /remove - delete a message without a cooldown/warning\n"
+		"  /pin - pins a message in cache to all users",
 	types.HELP_ADMIN:
 		"<i>Admins can use the following commands</i>:\n"+
 		"  /adminhelp - show this text\n"+
