@@ -77,7 +77,7 @@ sensitive_media_min_karma: 0
 enable_pin_command: false
 
 # enable media albums
-# relays albums (multiple photos/videos sent together) as one native
+# relays albums (multiple media items sent together) as one native
 # album message instead of individual messages
 enable_media_albums: false
 

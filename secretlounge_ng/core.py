@@ -662,11 +662,12 @@ def prepare_album_message(user: User, msg_score: int, count: int, *, is_media=Tr
 	if signed and (enable_sign_min_karma and user.karma < sign_min_karma):
 		return rp.Reply(rp.types.ERR_LOW_KARMA)
 
+	album_id = None
 	msids = []
 	for _ in range(count):
 		cm = CachedMessage(user.id)
 		msid = ch.assignMessageId(cm)
-		if len(msids) == 0:
+		if album_id is None:
 			album_id = msid
 		cm.album_id = album_id
 		msids.append(msid)

@@ -505,7 +505,7 @@ def send_to_single(ev, msid, user, *, reply_msid=None, force_caption=None):
 # for forwarded albums pass `forward=(from_chat, message_ids)` instead of `media`,
 # which forwards the original messages, keeping the "Forwarded from" attribution
 # `msids` are the cache message ids, one per album item
-# mirrors send_to_single but sends a native album via send_media_group/forward_messages
+# mirrors send_to_single but sends a native album via send_media_group/forward_messages; keep in sync
 def send_album_to_single(user, msids, media=None, forward=None):
 	user_id = user.id
 	def f():
@@ -991,6 +991,7 @@ def relay_inner(ev: TMessage, *, caption_text=None, signed=False, tripcode=False
 
 # relay media album `items` (all items of one media group from the same chat)
 # to other users as a single native album message
+# clone of relay_inner adapted for albums; keep the gate sequence in sync
 def relay_album(items):
 	if len(items) == 1: # defensive, Telegram sends 2+
 		return relay_inner(items[0])
@@ -1027,7 +1028,7 @@ def relay_album(items):
 	user = db.getUser(id=items[0].from_user.id)
 
 	# check user karma for media types.
-	is_sensitive_media = items[0].content_type in ("photo", "video", "animation", "document")
+	is_sensitive_media = items[0].content_type in ("photo", "video", "document")
 	if is_sensitive_media and enable_sensitive_media_min_karma and user.karma < sensitive_media_min_karma:
 		return send_answer(items[0], rp.Reply(rp.types.ERR_LOW_KARMA))
 
@@ -1064,8 +1065,6 @@ def relay_album(items):
 				m = telebot.types.InputMediaVideo(ev.video.file_id)
 			# apply text formatting to captions, sign goes on the item carrying the command
 			base = sign_arg if j == sign_idx else ev.caption
-			if base is None and j == sign_idx and (signed or tripcode):
-				base = "" # create a caption for the signed/tripcoded album
 			if base is not None:
 				fmt = FormattedMessageBuilder(base)
 				formatter_replace_links(ev, fmt)
