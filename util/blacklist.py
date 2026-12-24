@@ -103,7 +103,7 @@ def ban_user(db, id, reason):
 			"hideKarma": 0,
 			"debugEnabled": 0,
 			"toggleTripcode": 0,
-			"toggleNsfw": 1,
+			"toggleSfw": 0,
 		}
 		sql = "INSERT INTO users (" + ( ", ".join(u.keys()) ) + ") VALUES (" + ( ", ".join("?" for _ in u) ) + ")"
 		db.modify(sql, tuple(u.values()))
@@ -278,6 +278,6 @@ def main(argv):
 
 	usage(actions)
 	exit(1)
-		
+
 if __name__ == "__main__":
 	main(sys.argv[1:])

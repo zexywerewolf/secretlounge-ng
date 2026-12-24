@@ -52,7 +52,7 @@ def main(configpath, importpath):
 		u.hideKarma = j.get("hideKarma", False)
 		u.debugEnabled = j.get("debug", False)
 		u.toggleTripcode = j.get("toggleTripcode", False)
-		u.toggleNsfw = j.get("toggleNsfw", True)
+		u.toggleSfw = j.get("toggleSfw", False)
 
 		if u.id in had_ids:
 			logging.warning("%s is duplicate, dropping the second one", u)

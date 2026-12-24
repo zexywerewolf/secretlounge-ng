@@ -268,11 +268,11 @@ def toggle_tripcode(user: User):
 	return rp.Reply(rp.types.BOOLEAN_CONFIG, description="Toggle tripcode", enabled=new)
 
 @requireUser
-def toggle_nsfw(user: User):
+def toggle_sfw(user: User):
 	with db.modifyUser(id=user.id) as user:
-		user.toggleNsfw = not user.toggleNsfw
-		new = user.toggleNsfw
-	return rp.Reply(rp.types.BOOLEAN_CONFIG, description="Toggle NSFW media", enabled=new)
+		user.toggleSfw = not user.toggleSfw
+		new = user.toggleSfw
+	return rp.Reply(rp.types.BOOLEAN_CONFIG, description="SFW mode", enabled=new)
 
 @requireUser
 def user_leave(user: User):
