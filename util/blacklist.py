@@ -103,6 +103,7 @@ def ban_user(db, id, reason):
 			"hideKarma": 0,
 			"debugEnabled": 0,
 			"toggleTripcode": 0,
+			"toggleNsfw": 1,
 		}
 		sql = "INSERT INTO users (" + ( ", ".join(u.keys()) ) + ") VALUES (" + ( ", ".join("?" for _ in u) ) + ")"
 		db.modify(sql, tuple(u.values()))
