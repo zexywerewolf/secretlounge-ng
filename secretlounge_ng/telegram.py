@@ -16,6 +16,7 @@ from .core import load_printers, load_karma
 MEDIA_FILTER_TYPES = ("photo", "animation", "document", "video", "video_note", "sticker")
 CAPTIONABLE_TYPES = ("photo", "audio", "animation", "document", "video", "voice")
 COPYABLE_TYPES = ("story", "location", "venue", "contact", "video_note")
+SPOILERABLE_TYPES = ("photo", "video", "animation")
 HIDE_FORWARD_FROM = set(s.lower() for s in [
 	"anonymize_bot", "anonfacebot", "anonymousforwarderbot", "anonomiserbot",
 	"anonymous_forwarder_nashenasbot", "anonymous_forward_bot", "mirroring_bot",
@@ -100,7 +101,7 @@ def init(config: dict, _db, _ch):
 		"start", "stop", "users", "info", "motd", "toggledebug", "togglekarma",
 		"version", "source", "modhelp", "adminhelp", "modsay", "adminsay", "mod",
 		"admin", "warn", "delete", "remove", "uncooldown", "blacklist", "s", "sign",
-		"tripcode", "t", "tsign", "cleanup", "privacy", "toggletripcode", "pin"
+		"tripcode", "t", "tsign", "cleanup", "privacy", "toggletripcode", "togglesfw", "pin"
 	]
 	for c in cmds: # maps /<c> to the function cmd_<c>
 		c = c.lower()
@@ -396,7 +397,7 @@ def should_hide_forward(ev: TMessage):
 def reply_parameters(message_id: int) -> telebot.types.ReplyParameters:
 	return telebot.types.ReplyParameters(message_id, allow_sending_without_reply=True)
 
-def resend_message(chat_id, ev: TMessage, reply_to=None, force_caption: Optional[FormattedMessage]=None):
+def resend_message(chat_id, ev: TMessage, reply_to=None, force_caption: Optional[FormattedMessage]=None, spoiler_media=False):
 	if should_hide_forward(ev):
 		pass
 	elif is_forward(ev):
@@ -406,6 +407,12 @@ def resend_message(chat_id, ev: TMessage, reply_to=None, force_caption: Optional
 	kwargs = {}
 	if reply_to is not None:
 		kwargs["reply_parameters"] = reply_parameters(reply_to)
+	# relay media as spoiler if the sender marked it as such
+	if ev.content_type in SPOILERABLE_TYPES and ev.has_media_spoiler:
+		kwargs["has_spoiler"] = True
+	# spoiler all media for recipients who turned on SFW mode
+	if spoiler_media and ev.content_type in SPOILERABLE_TYPES:
+		kwargs["has_spoiler"] = True
 	if ev.content_type in CAPTIONABLE_TYPES:
 		if force_caption is not None:
 			kwargs["caption"] = force_caption.content
@@ -446,7 +453,7 @@ def resend_message(chat_id, ev: TMessage, reply_to=None, force_caption: Optional
 
 # send a message `ev` (multiple types possible) to Telegram ID `chat_id`
 # returns the sent Telegram message
-def send_to_single_inner(chat_id, ev, reply_to=None, force_caption=None):
+def send_to_single_inner(chat_id, ev, reply_to=None, force_caption=None, spoiler_media=False):
 	if isinstance(ev, rp.Reply):
 		kwargs2 = {}
 		if reply_to is not None:
@@ -467,7 +474,7 @@ def send_to_single_inner(chat_id, ev, reply_to=None, force_caption=None):
 			kwargs2["parse_mode"] = "HTML"
 		return bot.send_message(chat_id, ev.content, **kwargs2)
 
-	return resend_message(chat_id, ev, reply_to=reply_to, force_caption=force_caption)
+	return resend_message(chat_id, ev, reply_to=reply_to, force_caption=force_caption, spoiler_media=spoiler_media)
 
 # queue sending of a single message `ev` (multiple types possible) to User `user`
 # this includes saving of the sent message id to the cache mapping.
@@ -479,11 +486,15 @@ def send_to_single(ev, msid, user, *, reply_msid=None, force_caption=None):
 	if reply_msid is not None:
 		reply_to = ch.getMapping(user.id, reply_msid)
 
+	# resolve the recipient's SFW setting before queueing,
+	# since the send thread processes items later
+	spoiler_media = user.toggleSfw
+
 	user_id = user.id
 	def f():
 		while True:
 			try:
-				ev2 = send_to_single_inner(user_id, ev, reply_to, force_caption)
+				ev2 = send_to_single_inner(user_id, ev, reply_to, force_caption, spoiler_media)
 			except telebot.apihelper.ApiException as e:
 				retry = check_telegram_exc(e, user_id)
 				if retry:
@@ -659,6 +670,7 @@ def cmd_privacy(ev: TMessage, arg):
 cmd_toggledebug = wrap_core(core.toggle_debug)
 cmd_togglekarma = wrap_core(core.toggle_karma)
 cmd_toggletripcode = wrap_core(core.toggle_tripcode)
+cmd_togglesfw = wrap_core(core.toggle_sfw)
 
 @takesArgument(optional=True)
 def cmd_tripcode(ev, arg):

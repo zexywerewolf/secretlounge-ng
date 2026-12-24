@@ -49,6 +49,7 @@ toggledebug - Toggle debug mode (sends back all messages to you)
 togglekarma - Toggle karma notifications
 tripcode - Show or set the tripcode for your messages
 toggletripcode - Toggle autmatic tripcode for your messages
+togglesfw - Toggle SFW mode which spoilers all media
 ```
 
 ## FAQ

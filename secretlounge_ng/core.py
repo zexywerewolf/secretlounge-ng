@@ -268,6 +268,13 @@ def toggle_tripcode(user: User):
 	return rp.Reply(rp.types.BOOLEAN_CONFIG, description="Toggle tripcode", enabled=new)
 
 @requireUser
+def toggle_sfw(user: User):
+	with db.modifyUser(id=user.id) as user:
+		user.toggleSfw = not user.toggleSfw
+		new = user.toggleSfw
+	return rp.Reply(rp.types.BOOLEAN_CONFIG, description="SFW mode", enabled=new)
+
+@requireUser
 def user_leave(user: User):
 	force_user_leave(user.id, blocked=False)
 	logging.info("%s left chat", user)
