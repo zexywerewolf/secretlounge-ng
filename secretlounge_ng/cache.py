@@ -25,8 +25,6 @@ class CachedMessage():
 		return user.id in self.upvoted
 	def addUpvote(self, user):
 		self.upvoted.add(user.id)
-	def setPinned(self):
-		self.pinned = True
 
 class Cache():
 	lock: RLock

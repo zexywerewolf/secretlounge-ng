@@ -505,14 +505,14 @@ def delete_message_inner(user_id, id):
 			return
 		break
 
-# pin message with `id` in Telegram chat `chat_id`
+# pin message with `id` in Telegram chat `user_id`
 # mirrors the pattern of delete_message_inner for rate limit handling
-def pin_single(chat_id, message_id):
+def pin_message_inner(user_id, id):
 	while True:
 		try:
-			bot.pin_chat_message(chat_id, message_id)
+			bot.pin_chat_message(user_id, id)
 		except telebot.apihelper.ApiException as e:
-			retry = check_telegram_exc(e, chat_id)
+			retry = check_telegram_exc(e, user_id)
 			if retry:
 				continue
 			return
@@ -603,6 +603,20 @@ class MyReceiver(core.Receiver):
 		# drop the mappings for this message so the id doesn't end up used e.g. for replies
 		for msid in msids_set:
 			ch.deleteMappings(msid)
+
+	@staticmethod
+	def pin(msids):
+		for user in db.iterateUsers():
+			if not user.isJoined():
+				continue
+			for msid in msids:
+				id = ch.getMapping(user.id, msid)
+				if id is None:
+					continue
+				user_id = user.id
+				def f(user_id=user_id, id=id):
+					pin_message_inner(user_id, id)
+				put_into_queue(user, None, f)
 
 	@staticmethod
 	def stop_invoked(user, delete_out):
@@ -770,8 +784,7 @@ def cmd_blacklist(ev: TMessage, arg):
 	return send_answer(ev, core.blacklist_user(c_user, reply_msid, arg), True)
 
 # mod-only: pin a relayed message for all users
-@takesArgument(optional=True)
-def cmd_pin(ev: TMessage, arg):
+def cmd_pin(ev: TMessage):
 	c_user = UserContainer(ev.from_user)
 
 	if ev.reply_to_message is None:
@@ -781,20 +794,8 @@ def cmd_pin(ev: TMessage, arg):
 	if reply_msid is None:
 		return send_answer(ev, rp.Reply(rp.types.ERR_NOT_IN_CACHE), True)
 	r = core.pin_message(c_user, reply_msid)
-	if r.type == rp.types.SUCCESS:
-		# pin the message
-		_do_pin(reply_msid)
-	else: # Telegram already gives feedback for pins
+	if r and r.type != rp.types.SUCCESS: # Telegram already gives feedback for pins
 		send_answer(ev, r, True)
-
-def _do_pin(msid):
-	"""Pin msid's telegram mapping in every joined user's private chat."""
-	for user in db.iterateUsers():
-		if not user.isJoined():
-			continue
-		tg_id = ch.getMapping(user.id, msid)
-		if tg_id is not None:
-			pin_single(user.id, tg_id)
 
 def plusone(ev: TMessage):
 	c_user = UserContainer(ev.from_user)
