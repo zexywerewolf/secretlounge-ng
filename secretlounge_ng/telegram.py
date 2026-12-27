@@ -16,6 +16,7 @@ from .core import load_printers, load_karma
 MEDIA_FILTER_TYPES = ("photo", "animation", "document", "video", "video_note", "sticker")
 CAPTIONABLE_TYPES = ("photo", "audio", "animation", "document", "video", "voice")
 COPYABLE_TYPES = ("story", "location", "venue", "contact", "video_note")
+SPOILERABLE_TYPES = ("photo", "video", "animation")
 HIDE_FORWARD_FROM = set(s.lower() for s in [
 	"anonymize_bot", "anonfacebot", "anonymousforwarderbot", "anonomiserbot",
 	"anonymous_forwarder_nashenasbot", "anonymous_forward_bot", "mirroring_bot",
@@ -406,6 +407,9 @@ def resend_message(chat_id, ev: TMessage, reply_to=None, force_caption: Optional
 	kwargs = {}
 	if reply_to is not None:
 		kwargs["reply_parameters"] = reply_parameters(reply_to)
+	# relay media as spoiler if the sender marked it as such
+	if ev.content_type in SPOILERABLE_TYPES and ev.has_media_spoiler:
+		kwargs["has_spoiler"] = True
 	if ev.content_type in CAPTIONABLE_TYPES:
 		if force_caption is not None:
 			kwargs["caption"] = force_caption.content
