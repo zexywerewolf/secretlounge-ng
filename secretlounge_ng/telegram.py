@@ -548,7 +548,7 @@ def check_telegram_exc(e: telebot.apihelper.ApiException, user_id):
 	if any(msg in e.result.text for msg in ignoremsgs):
 		return False
 
-	logging.error("API exception")
+	logging.debug("API exception: %s", e.result.text)
 	return False
 
 ####
