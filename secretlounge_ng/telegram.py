@@ -17,6 +17,7 @@ from .core import load_printers, load_karma
 MEDIA_FILTER_TYPES = ("photo", "animation", "document", "video", "video_note", "sticker")
 CAPTIONABLE_TYPES = ("photo", "audio", "animation", "document", "video", "voice")
 COPYABLE_TYPES = ("story", "location", "venue", "contact", "video_note")
+SPOILERABLE_TYPES = ("photo", "video", "animation")
 HIDE_FORWARD_FROM = set(s.lower() for s in [
 	"anonymize_bot", "anonfacebot", "anonymousforwarderbot", "anonomiserbot",
 	"anonymous_forwarder_nashenasbot", "anonymous_forward_bot", "mirroring_bot",
