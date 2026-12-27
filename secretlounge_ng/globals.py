@@ -91,4 +91,5 @@ SCORE_TEXT_LINEBREAK = 0.1
 
 # other
 MESSAGE_EXPIRE_HOURS = 30
+ALBUM_BUFFER_SECONDS = 1 # how long to buffer incoming media album items
 MOTD_REMIND_DAYS = 181

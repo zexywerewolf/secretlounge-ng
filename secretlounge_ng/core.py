@@ -625,6 +625,41 @@ def prepare_user_message(user: User, msg_score: int, *, is_media=False, signed=F
 
 	return ch.assignMessageId(CachedMessage(user.id))
 
+# literal clone of prepare_user_message but for media albums: all gates run once
+# for the whole album, `count` message ids are assigned (one per album item)
+@requireUser
+def prepare_album_message(user: User, msg_score: int, count: int, *, is_media=True, signed=False, tripcode=False):
+	# prerequisites
+	if user.isInCooldown():
+		return rp.Reply(rp.types.ERR_COOLDOWN, until=user.cooldownUntil)
+	if (signed or tripcode) and not enable_signing:
+		return rp.Reply(rp.types.ERR_COMMAND_DISABLED)
+	if tripcode and user.tripcode is None:
+		return rp.Reply(rp.types.ERR_NO_TRIPCODE)
+	if is_media and user.rank < RANKS.mod and media_limit_period is not None:
+		if (datetime.now() - user.joined) < media_limit_period:
+			return rp.Reply(rp.types.ERR_MEDIA_LIMIT)
+
+	ok = spam_scores.increase(user.id, msg_score)
+	if not ok:
+		return rp.Reply(rp.types.ERR_SPAMMY)
+
+	# enforce signing cooldown
+	if signed and sign_interval.total_seconds() > 1:
+		last_used = sign_last_used.get(user.id, None)
+		if last_used and (datetime.now() - last_used) < sign_interval:
+			return rp.Reply(rp.types.ERR_SPAMMY_SIGN)
+		sign_last_used[user.id] = datetime.now()
+
+	# enforce karma requirement
+	if signed and (enable_sign_min_karma and user.karma < sign_min_karma):
+		return rp.Reply(rp.types.ERR_LOW_KARMA)
+
+	msids = []
+	for _ in range(count):
+		msids.append(ch.assignMessageId(CachedMessage(user.id)))
+	return msids
+
 # who is None -> to everyone except the user <except_who> (if applicable)
 # who is not None -> only to the user <who>
 # reply_to: msid the message is in reply to
