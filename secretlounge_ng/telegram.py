@@ -1049,6 +1049,9 @@ def relay_album(items):
 		if tchat.has_private_forwards:
 			return send_answer(items[0], rp.Reply(rp.types.ERR_SIGN_PRIVACY))
 
+	# Telegram requires this flag to be the same for all album items
+	caption_above = any(ev.show_caption_above_media for ev in items)
+
 	# build the media list for a recipient; `sfw` marks all media as spoiler
 	# for recipients who turned on SFW mode. spoilers marked by the sender are
 	# kept regardless. forwarded albums are forwarded as-is, not re-sent.
@@ -1083,7 +1086,7 @@ def relay_album(items):
 						m.parse_mode = "HTML"
 				else:
 					m.caption = base # plain caption, no formatting was needed
-			if ev.show_caption_above_media:
+			if caption_above:
 				m.show_caption_above_media = True
 			# relay media as spoiler if the sender marked it as such,
 			# or spoiler all media for recipients who turned on SFW mode
